@@ -1500,18 +1500,29 @@ class Probs(BaseTensor):
             >>> print(probs.top5)
             [4, 3, 2, 1, 0]
         """
-        if isinstance(self.data, np.ndarray):
-            return (-self.data).argsort(kind="stable")[:5].tolist()
         return self._top5(self.data).tolist()
 
     @staticmethod
-    def _top5(scores: torch.Tensor) -> torch.Tensor:
-        """Rank classes by descending score, keeping the lowest class index first on ties as in argmax."""
-        if scores.dtype == torch.bfloat16:
-            scores = scores.float()
-        if TORCH_1_9:
-            return scores.sort(dim=-1, descending=True, stable=True).indices[..., :5]
-        return torch.from_numpy((-scores.detach().cpu().numpy()).argsort(kind="stable")[..., :5])
+    def _top5(scores: torch.Tensor | np.ndarray) -> torch.Tensor | np.ndarray:
+        """Rank classes by descending score, breaking ties by lowest class index as in argmax."""
+        if isinstance(scores, torch.Tensor):
+            if scores.dtype == torch.bfloat16:
+                scores = scores.float()
+            if TORCH_1_9 and scores.device.type != "cpu":
+                return scores.sort(dim=-1, descending=True, stable=True).indices[..., :5]
+            scores = scores.detach().cpu().numpy()
+
+        # Five argmax passes beat a full CPU sort on large inputs. Masking needs finite floating-point scores.
+        if scores.shape[-1] < 5 or scores.size < 512 or scores.dtype.kind != "f" or not np.isfinite(scores).all():
+            key = ~scores if scores.dtype.kind in "biu" else -scores  # Negating integer scores can overflow.
+            return key.argsort(kind="stable")[..., :5]
+        scores = scores.copy()
+        indices = []
+        for _ in range(5):
+            idx = scores.argmax(axis=-1, keepdims=True)
+            indices.append(idx)
+            np.put_along_axis(scores, idx, -np.inf, axis=-1)
+        return np.concatenate(indices, axis=-1)
 
     @cached_property
     def top1conf(self) -> torch.Tensor | np.ndarray:

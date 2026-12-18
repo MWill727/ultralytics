@@ -98,7 +98,7 @@ class ClassificationValidator(BaseValidator):
             This method appends the top-N predictions (sorted by confidence in descending order) to the
             prediction list for later evaluation. N is limited to the minimum of 5 and the number of classes.
         """
-        self.pred.append(Probs._top5(preds).type(torch.int32).cpu())
+        self.pred.append(torch.as_tensor(Probs._top5(preds), dtype=torch.int32, device="cpu"))
         self.targets.append(batch["cls"].type(torch.int32).cpu())
 
     def finalize_metrics(self) -> None:
