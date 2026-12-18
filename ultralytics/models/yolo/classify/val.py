@@ -9,6 +9,7 @@ import torch
 import torch.distributed as dist
 
 from ultralytics.data import ClassificationDataset, build_dataloader
+from ultralytics.engine.results import Probs
 from ultralytics.engine.validator import BaseValidator
 from ultralytics.utils import LOGGER, RANK
 from ultralytics.utils.metrics import ClassifyMetrics, ConfusionMatrix
@@ -97,8 +98,7 @@ class ClassificationValidator(BaseValidator):
             This method appends the top-N predictions (sorted by confidence in descending order) to the
             prediction list for later evaluation. N is limited to the minimum of 5 and the number of classes.
         """
-        n5 = min(len(self.names), 5)
-        self.pred.append(preds.argsort(1, descending=True)[:, :n5].type(torch.int32).cpu())
+        self.pred.append(Probs._top5(preds).type(torch.int32).cpu())
         self.targets.append(batch["cls"].type(torch.int32).cpu())
 
     def finalize_metrics(self) -> None:
